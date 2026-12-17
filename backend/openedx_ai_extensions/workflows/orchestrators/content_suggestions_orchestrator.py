@@ -7,14 +7,15 @@ import uuid
 from pathlib import Path
 
 from openedx_ai_extensions.processors import LLMProcessor, OpenEdXProcessor
+from openedx_ai_extensions.workflows.session_key import SessionReach
 from openedx_ai_extensions.xapi.constants import EVENT_NAME_WORKFLOW_COMPLETED
 
-from .session_based_orchestrator import CourseSessionOrchestrator
+from .session_based_orchestrator import SessionBasedOrchestrator
 
 logger = logging.getLogger(__name__)
 
 
-class ContentSuggestionsOrchestrator(CourseSessionOrchestrator):
+class ContentSuggestionsOrchestrator(SessionBasedOrchestrator):
     """
     Orchestrator that reviews a whole course's actual content via
     OpenEdXProcessor.get_location_content (called with the course ID), then
@@ -27,6 +28,8 @@ class ContentSuggestionsOrchestrator(CourseSessionOrchestrator):
     everything; a specific section/subsection/unit location returns only
     the suggestions under that node.
     """
+
+    default_session_reach = SessionReach.COURSE
 
     @property
     def _schema_path(self):

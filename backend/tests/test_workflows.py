@@ -19,6 +19,8 @@ from openedx_ai_extensions.workflows.orchestrators.threaded_orchestrator import 
 
 User = get_user_model()
 
+UNIT_LOCATION = "block-v1:edX+DemoX+Demo_Course+type@vertical+block@unit1"
+
 # Mock the submissions module before any imports that depend on it
 sys.modules["submissions"] = MagicMock()
 sys.modules["submissions.api"] = MagicMock()
@@ -162,7 +164,7 @@ def test_workflow_scope_execute(workflow_scope, user):  # pylint: disable=redefi
     with patch(target) as mock_run:
         mock_run.return_value = {"status": "completed", "response": "Test"}
 
-        running_context = {"location_id": None, "course_id": workflow_scope.course_id}
+        running_context = {"location_id": UNIT_LOCATION, "course_id": workflow_scope.course_id}
         result = workflow_scope.execute("test input", "run", user, running_context)
 
         # Should return result or error
@@ -281,7 +283,7 @@ def test_base_orchestrator_initialization(workflow_scope, user):  # pylint: disa
     """
     Test BaseOrchestrator initialization.
     """
-    context = {"location_id": None, "course_id": workflow_scope.course_id}
+    context = {"location_id": UNIT_LOCATION, "course_id": workflow_scope.course_id}
     orchestrator = BaseOrchestrator(workflow=workflow_scope, user=user, context=context)
 
     assert orchestrator.workflow == workflow_scope
@@ -292,7 +294,7 @@ def test_base_orchestrator_run_not_implemented(workflow_scope, user):  # pylint:
     """
     Test BaseOrchestrator.run raises NotImplementedError.
     """
-    context = {"location_id": None, "course_id": workflow_scope.course_id}
+    context = {"location_id": UNIT_LOCATION, "course_id": workflow_scope.course_id}
     orchestrator = BaseOrchestrator(workflow=workflow_scope, user=user, context=context)
 
     with pytest.raises(NotImplementedError):
@@ -307,7 +309,7 @@ def test_mock_response_orchestrator(workflow_scope, user):  # pylint: disable=re
     # Mock the workflow to have location_id and action attributes
     workflow_scope.location_id = None
     workflow_scope.action = "test_action"
-    context = {"location_id": None, "course_id": workflow_scope.course_id}
+    context = {"location_id": UNIT_LOCATION, "course_id": workflow_scope.course_id}
     orchestrator = MockResponse(workflow=workflow_scope, user=user, context=context)
     result = orchestrator.run({})
 
@@ -323,7 +325,7 @@ def test_mock_stream_response_orchestrator(workflow_scope, user):  # pylint: dis
     # Mock the workflow to have location_id and action attributes
     workflow_scope.location_id = None
     workflow_scope.action = "test_action"
-    context = {"location_id": None, "course_id": workflow_scope.course_id}
+    context = {"location_id": UNIT_LOCATION, "course_id": workflow_scope.course_id}
     orchestrator = MockStreamResponse(workflow=workflow_scope, user=user, context=context)
     result = orchestrator.run({})
 
@@ -376,7 +378,7 @@ def test_direct_llm_response_orchestrator_success(
     # Mock the workflow to have location_id and action attributes
     workflow_scope.location_id = None
     workflow_scope.action = "test_action"
-    context = {"location_id": None, "course_id": workflow_scope.course_id}
+    context = {"location_id": UNIT_LOCATION, "course_id": workflow_scope.course_id}
     orchestrator = DirectLLMResponse(workflow=workflow_scope, user=user, context=context)
     result = orchestrator.run({})
 
@@ -400,7 +402,7 @@ def test_direct_llm_response_orchestrator_openedx_error(
 
     # Mock the workflow to have location_id attribute
     workflow_scope.location_id = None
-    context = {"location_id": None, "course_id": workflow_scope.course_id}
+    context = {"location_id": UNIT_LOCATION, "course_id": workflow_scope.course_id}
     orchestrator = DirectLLMResponse(workflow=workflow_scope, user=user, context=context)
     result = orchestrator.run({})
 
@@ -430,7 +432,7 @@ def test_direct_llm_response_orchestrator_llm_error(
 
     # Mock the workflow to have location_id attribute
     workflow_scope.location_id = None
-    context = {"location_id": None, "course_id": workflow_scope.course_id}
+    context = {"location_id": UNIT_LOCATION, "course_id": workflow_scope.course_id}
     orchestrator = DirectLLMResponse(workflow=workflow_scope, user=user, context=context)
     result = orchestrator.run({})
 
@@ -468,7 +470,7 @@ def test_stream_and_emit_generator_exception(
 
     workflow_scope.location_id = None
     workflow_scope.action = "test_action"
-    context = {"location_id": None, "course_id": workflow_scope.course_id}
+    context = {"location_id": UNIT_LOCATION, "course_id": workflow_scope.course_id}
     orchestrator = DirectLLMResponse(workflow=workflow_scope, user=user, context=context)
 
     with patch.object(orchestrator, "_emit_workflow_event") as mock_emit:
@@ -512,7 +514,7 @@ def test_stream_and_emit_emit_exception(
 
     workflow_scope.location_id = None
     workflow_scope.action = "test_action"
-    context = {"location_id": None, "course_id": workflow_scope.course_id}
+    context = {"location_id": UNIT_LOCATION, "course_id": workflow_scope.course_id}
     orchestrator = DirectLLMResponse(workflow=workflow_scope, user=user, context=context)
 
     with patch.object(orchestrator, "_emit_workflow_event", side_effect=Exception("event bus down")):
@@ -559,7 +561,7 @@ def test_threaded_llm_response_orchestrator_new_session(
     # Mock the workflow to have location_id and action attributes
     workflow_scope.location_id = None
     workflow_scope.action = "test_action"
-    context = {"location_id": None, "course_id": workflow_scope.course_id}
+    context = {"location_id": UNIT_LOCATION, "course_id": workflow_scope.course_id}
     orchestrator = ThreadedLLMResponse(workflow=workflow_scope, user=user, context=context)
     result = orchestrator.run("User question here")
 
@@ -586,6 +588,7 @@ def test_threaded_llm_response_orchestrator_clear_session(
         scope=workflow_scope,
         profile=workflow_scope.profile,
         course_id=workflow_scope.course_id,
+        session_key=f"block:{UNIT_LOCATION}",
     )
 
     # Mock LLMProcessor and SubmissionProcessor to prevent initialization errors
@@ -596,7 +599,7 @@ def test_threaded_llm_response_orchestrator_clear_session(
 
     # Mock the workflow to have location_id attribute
     workflow_scope.location_id = None
-    context = {"location_id": None, "course_id": workflow_scope.course_id}
+    context = {"location_id": UNIT_LOCATION, "course_id": workflow_scope.course_id}
     orchestrator = ThreadedLLMResponse(workflow=workflow_scope, user=user, context=context)
     result = orchestrator.clear_session(None)
 
@@ -625,6 +628,7 @@ def test_threaded_llm_response_orchestrator_get_history(
         scope=workflow_scope,
         profile=workflow_scope.profile,
         course_id=course_key,
+        session_key=f"block:{UNIT_LOCATION}",
         local_submission_id="submission-uuid-123",
     )
 
@@ -641,7 +645,7 @@ def test_threaded_llm_response_orchestrator_get_history(
 
     # Mock the workflow to have location_id attribute
     workflow_scope.location_id = None
-    context = {"location_id": None, "course_id": workflow_scope.course_id}
+    context = {"location_id": UNIT_LOCATION, "course_id": workflow_scope.course_id}
     orchestrator = ThreadedLLMResponse(workflow=workflow_scope, user=user, context=context)
     # Call with no user input to trigger history retrieval
     result = orchestrator.run(None)
@@ -669,6 +673,7 @@ def test_threaded_llm_response_orchestrator_history_error(
         scope=workflow_scope,
         profile=workflow_scope.profile,
         course_id=course_key,
+        session_key=f"block:{UNIT_LOCATION}",
         local_submission_id="submission-uuid-123",
     )
 
@@ -683,7 +688,7 @@ def test_threaded_llm_response_orchestrator_history_error(
 
     # Mock the workflow to have location_id attribute
     workflow_scope.location_id = None
-    context = {"location_id": None, "course_id": workflow_scope.course_id}
+    context = {"location_id": UNIT_LOCATION, "course_id": workflow_scope.course_id}
     orchestrator = ThreadedLLMResponse(workflow=workflow_scope, user=user, context=context)
     result = orchestrator.run(None)
 
@@ -710,7 +715,7 @@ def test_session_based_orchestrator_get_run_status(
     mock_submission_processor_class.return_value = mock_submission
 
     workflow_scope.location_id = None
-    context = {"location_id": None, "course_id": workflow_scope.course_id}
+    context = {"location_id": UNIT_LOCATION, "course_id": workflow_scope.course_id}
     orchestrator = ThreadedLLMResponse(workflow=workflow_scope, user=user, context=context)
 
     # Test 1: Idle status (default — no task submitted yet)
@@ -791,7 +796,7 @@ def test_threaded_orchestrator_handles_error_marker(
     mock_openedx.process.return_value = {}
     mock_openedx_processor_class.return_value = mock_openedx
 
-    context = {"course_id": workflow_scope.course_id}
+    context = {"location_id": UNIT_LOCATION, "course_id": workflow_scope.course_id}
     orchestrator = ThreadedLLMResponse(workflow=workflow_scope, user=user, context=context)
 
     # Execute orchestrator
@@ -838,7 +843,7 @@ def test_threaded_orchestrator_handles_invalid_error_marker_fallback(
     mock_openedx.process.return_value = {}
     mock_openedx_processor_class.return_value = mock_openedx
 
-    context = {"course_id": workflow_scope.course_id}
+    context = {"location_id": UNIT_LOCATION, "course_id": workflow_scope.course_id}
     orchestrator = ThreadedLLMResponse(workflow=workflow_scope, user=user, context=context)
 
     # Execute orchestrator

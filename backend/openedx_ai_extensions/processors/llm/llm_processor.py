@@ -74,6 +74,8 @@ class LLMProcessor(LitellmProcessor):
         try:
             for chunk in response:
                 self._set_token_usage(chunk)
+                if not chunk.choices:  # usage-only final chunk
+                    continue
                 content = chunk.choices[0].delta.content or ""
                 if content:
                     yield content.encode('utf-8')

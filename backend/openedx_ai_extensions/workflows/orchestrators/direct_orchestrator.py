@@ -13,6 +13,7 @@ from openedx_ai_extensions.processors import (
 )
 from openedx_ai_extensions.processors.openedx.utils.json_to_olx import json_to_olx
 from openedx_ai_extensions.utils import is_generator
+from openedx_ai_extensions.workflows.session_key import SessionReach
 from openedx_ai_extensions.xapi.constants import EVENT_NAME_WORKFLOW_COMPLETED
 
 from .base_orchestrator import BaseOrchestrator
@@ -103,6 +104,8 @@ class EducatorAssistantOrchestrator(SessionBasedOrchestrator):
     - Direct mode (library_id in input_data): generate + commit immediately (legacy).
     - Iterative mode (no library_id): generate → store in session → review → save separately.
     """
+
+    default_session_reach = SessionReach.COURSE
 
     def _attach_olx(self, problem):
         """Return a copy of problem with an 'olx' key containing its OLX string."""

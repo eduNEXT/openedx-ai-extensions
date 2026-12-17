@@ -7,7 +7,8 @@ from celery import shared_task
 from celery.exceptions import SoftTimeLimitExceeded
 
 from openedx_ai_extensions.processors import SubmissionProcessor
-from openedx_ai_extensions.workflows.models import AIWorkflowSession
+from openedx_ai_extensions.workflows.models import AIWorkflowScope, AIWorkflowSession
+from openedx_ai_extensions.workflows.session_key import SessionKey, SessionReach
 
 from .base_orchestrator import BaseOrchestrator
 
@@ -28,34 +29,38 @@ def _execute_orchestrator_async(task_self, session_id, action, params=None):
         task_self: Celery task instance (bound)
         session_id: UUID of the AIWorkflowSession
         action: Method name to call on the orchestrator (e.g., 'run')
-        params: Dictionary of parameters to pass to the action method
+        params: Dictionary of parameters to pass to the action method. ``course_id`` and
+            ``location_id`` are popped off as the running context of this call.
 
     Returns:
         Result from the orchestrator action method
     """
 
     task_id = task_self.request.id
-    params = params or {}
+    params = dict(params or {})
+    context = {
+        'course_id': params.pop('course_id', None),
+        'location_id': params.pop('location_id', None),
+    }
+    scope_id = params.pop('scope_id', None)
 
     try:
         # 1. Get the session from the database
-        session = AIWorkflowSession.objects.select_related('scope', 'profile', 'user').get(id=session_id)
+        session = AIWorkflowSession.objects.select_related('profile', 'user').get(id=session_id)
 
-        # 2. Build context from session
-        metadata = session.metadata or {}
-        location_id = metadata.get('location_id') or session.location_id
-        context = {
-            'course_id': str(session.course_id) if session.course_id is not None else None,
-            'location_id': str(location_id) if location_id is not None else None,
-        }
-
-        # 3. Resolve and instantiate orchestrator via centralized factory
+        # 2. Resolve and instantiate orchestrator via centralized factory.
+        # session.scope is only where the session was created (may be NULL or another scope), so use
+        # the requesting scope, and always the session's own profile.
+        workflow = AIWorkflowScope.objects.filter(id=scope_id).first() if scope_id else None
+        workflow = workflow or AIWorkflowScope(profile=session.profile)
+        workflow.profile = session.profile  # in memory only: run this session's orchestrator
         orchestrator_name = session.profile.orchestrator_class
         try:
             orchestrator = BaseOrchestrator.get_orchestrator(
-                workflow=session.scope,
+                workflow=workflow,
                 user=session.user,
                 context=context,
+                session=session,
             )
         except (AttributeError, TypeError) as exc:
             logger.error(
@@ -64,21 +69,21 @@ def _execute_orchestrator_async(task_self, session_id, action, params=None):
             )
             raise
 
-        # 4. Set the runtime action so xAPI events carry the correct action name
+        # 3. Set the runtime action so xAPI events carry the correct action name
         orchestrator.workflow.action = action
 
-        # 5. Validate action exists
+        # 4. Validate action exists
         if not hasattr(orchestrator, action):
             error_msg = f"Orchestrator '{orchestrator_name}' does not have method '{action}'"
             logger.error(f"Task {task_id}: {error_msg}")
             raise AttributeError(error_msg)
 
-        # 6. Call the action method with params
+        # 5. Call the action method with params
         orchestrator_method = getattr(orchestrator, action)
         logger.info(f"Task {task_id}: Executing {orchestrator_name}.{action} for session {session_id}")
         result = orchestrator_method(**params)
 
-        # 7. Update session metadata with result
+        # 6. Update session metadata with result
         # Re-fetch from DB to pick up any metadata changes the orchestrator method
         # saved during execution (e.g. question_slots, collection_name), so we
         # don't overwrite them with the stale in-memory copy.
@@ -110,17 +115,38 @@ def _execute_orchestrator_async(task_self, session_id, action, params=None):
 
 
 class SessionBasedOrchestrator(BaseOrchestrator):
-    """Orchestrator that provides session-based LLM responses."""
+    """
+    Orchestrator that keeps state in an AIWorkflowSession.
 
-    def __init__(self, workflow, user, context):
+    The session is looked up by (user, profile, session_key). Subclasses only
+    declare ``default_session_reach``; a caller-requested reach overrides it.
+    """
 
+    default_session_reach = SessionReach.BLOCK
+
+    def __init__(self, workflow, user, context, *, session_reach=None, session_key=None, session=None):
         super().__init__(workflow, user, context)
-        self.session, _ = AIWorkflowSession.objects.get_or_create(
-            user=self.user,
-            scope=self.workflow,
-            profile=self.workflow.profile,
+        if session is not None:
+            # The async task already knows its session; re-resolving would mint a new 'single' key.
+            self.session = session
+            return
+        key = SessionKey.resolve(
+            type(self),
+            requested_reach=session_reach,
+            requested_value=session_key,
+            scope=workflow,
             course_id=self.course_id,
             location_id=self.location_id,
+        )
+        self.session, _ = AIWorkflowSession.objects.get_or_create(
+            user=user,
+            profile=self.profile,
+            session_key=str(key),
+            defaults={  # descriptive only: where the session was created
+                "scope": workflow,
+                "course_id": self.course_id,
+                "location_id": self.location_id,
+            },
         )
 
     def clear_session(self, _):
@@ -154,8 +180,6 @@ class SessionBasedOrchestrator(BaseOrchestrator):
             input_data: Input data to pass to the run method
         """
 
-        self.session.course_id = self.course_id
-        self.session.location_id = self.location_id
         self.session.metadata = self.session.metadata or {}
         self.session.metadata['task_status'] = 'processing'
         self.session.metadata.pop('task_result', None)
@@ -168,6 +192,9 @@ class SessionBasedOrchestrator(BaseOrchestrator):
             action='run',
             params={
                 "input_data": input_data,
+                "course_id": self.course_id,
+                "location_id": self.location_id,
+                "scope_id": str(self.workflow.id) if getattr(self.workflow, "pk", None) else None,
             }
         )
 
@@ -212,92 +239,3 @@ class SessionBasedOrchestrator(BaseOrchestrator):
             return {
                 'status': 'idle',
             }
-
-
-class ScopedSessionOrchestrator(SessionBasedOrchestrator):  # pylint: disable=abstract-method
-    """
-    Orchestrator that follows the scope's location specificity for sessions.
-
-    Intentionally skips ``SessionBasedOrchestrator.__init__`` to avoid creating
-    a location-specific session; instead creates a course-scoped session
-    shared across locations.
-    """
-
-    def __init__(self, workflow, user, context):  # pylint: disable=super-init-not-called
-        BaseOrchestrator.__init__(self, workflow, user, context)  # pylint: disable=non-parent-init-called
-        self.session, _ = AIWorkflowSession.objects.get_or_create(
-            user=self.user,
-            scope=self.workflow,
-            profile=self.workflow.profile,
-            course_id=self.course_id,
-        )
-
-    def run_async(self, input_data):
-        """
-        Launch async task for scoped sessions.
-
-        Unlike the parent implementation, this does **not** write
-        ``location_id`` to the session row (which has no location_id in its
-        unique-together lookup).  Instead the current location is persisted
-        in ``metadata['location_id']`` so the Celery task can recover it
-        without risking an integrity-error collision with any pre-existing
-        location-scoped session.
-        """
-        self.session.course_id = self.course_id
-        self.session.metadata = self.session.metadata or {}
-        self.session.metadata['task_status'] = 'processing'
-        self.session.metadata['location_id'] = self.location_id
-        self.session.metadata.pop('task_result', None)
-        self.session.metadata.pop('task_error', None)
-        self.session.metadata.pop('task_status_message', None)
-        self.session.save()
-
-        task = _execute_orchestrator_async.delay(
-            session_id=self.session.id,
-            action='run',
-            params={
-                "input_data": input_data,
-            }
-        )
-
-        return {
-            'status': 'processing',
-            'task_id': task.id,
-            'message': 'AI workflow has started'
-        }
-
-
-class CourseSessionOrchestrator(ScopedSessionOrchestrator):  # pylint: disable=abstract-method
-    """
-    ScopedSessionOrchestrator variant whose session is shared not only across
-    locations, but across every UI slot (``AIWorkflowScope`` row) that points
-    at the same profile within a course.
-
-    Use this instead of ``ScopedSessionOrchestrator`` when one profile is
-    attached to multiple scopes (e.g. a course-outline sidebar widget and an
-    educator-tools widget) and authors should see one shared session no
-    matter which widget they used. ``ScopedSessionOrchestrator`` itself keeps
-    keying sessions on scope, since some workflows (e.g. flashcards) are
-    expected to keep a separate session per widget even when they share a
-    profile.
-
-    Looked up via filter().first() rather than get_or_create() because a
-    scope-keyed row for this same (user, profile, course_id) may already
-    exist from before this class was introduced — get_or_create would raise
-    MultipleObjectsReturned once a second scope creates its own row.
-    """
-
-    def __init__(self, workflow, user, context):  # pylint: disable=super-init-not-called
-        BaseOrchestrator.__init__(self, workflow, user, context)  # pylint: disable=non-parent-init-called
-        self.session = AIWorkflowSession.objects.filter(
-            user=self.user,
-            profile=self.workflow.profile,
-            course_id=self.course_id,
-        ).order_by("created_at").first()
-        if self.session is None:
-            self.session = AIWorkflowSession.objects.create(
-                user=self.user,
-                scope=self.workflow,
-                profile=self.workflow.profile,
-                course_id=self.course_id,
-            )

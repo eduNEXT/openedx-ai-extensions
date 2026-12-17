@@ -9,7 +9,7 @@ import pytest
 from django.contrib.auth import get_user_model
 from opaque_keys.edx.keys import CourseKey
 
-from openedx_ai_extensions.workflows.models import AIWorkflowProfile, AIWorkflowScope, AIWorkflowSession
+from openedx_ai_extensions.workflows.models import AIWorkflowProfile, AIWorkflowScope
 from openedx_ai_extensions.workflows.orchestrators.content_suggestions_orchestrator import (
     ContentSuggestionsOrchestrator,
 )
@@ -557,7 +557,7 @@ def test_schema_path_points_to_content_suggestions_json(orchestrator):  # pylint
 
 
 # ===========================================================================
-# CourseSessionOrchestrator sharing behavior (via ContentSuggestionsOrchestrator)
+# Session reach (course) sharing behavior
 # ===========================================================================
 
 
@@ -589,48 +589,10 @@ def test_session_is_shared_across_scopes_for_same_profile(
     orchestrator_b = make_orchestrator(scope_b, user, course_key)
 
     assert orchestrator_b.session.id == orchestrator_a.session.id
+    assert orchestrator_b.session.session_key == f"course:{course_key}"
     assert orchestrator_b.session.metadata["suggestions"][0]["id"] == "s1"
 
 
 @pytest.mark.django_db
 def test_session_has_no_location_id(orchestrator):  # pylint: disable=redefined-outer-name
     assert orchestrator.session.location_id is None
-
-
-@pytest.mark.django_db
-def test_session_tolerates_pre_existing_duplicate_scope_rows(
-    workflow_profile, course_key, user,  # pylint: disable=redefined-outer-name
-):
-    """
-    If two scope-keyed session rows already exist for this (user, profile,
-    course_id) from before CourseSessionOrchestrator existed, instantiating
-    it must not raise MultipleObjectsReturned — it should deterministically
-    pick one (the earliest created).
-    """
-    scope_a = AIWorkflowScope.objects.create(
-        location_regex=".*",
-        course_id=course_key,
-        service_variant="cms",
-        profile=workflow_profile,
-        ui_slot_selector_id="sidebar1",
-        enabled=True,
-    )
-    scope_b = AIWorkflowScope.objects.create(
-        location_regex=".*",
-        course_id=course_key,
-        service_variant="cms",
-        profile=workflow_profile,
-        ui_slot_selector_id="educator-1",
-        enabled=True,
-    )
-
-    first = AIWorkflowSession.objects.create(
-        user=user, scope=scope_a, profile=workflow_profile, course_id=course_key,
-    )
-    AIWorkflowSession.objects.create(
-        user=user, scope=scope_b, profile=workflow_profile, course_id=course_key,
-    )
-
-    later_orchestrator = make_orchestrator(scope_b, user, course_key)
-
-    assert later_orchestrator.session.id == first.id

@@ -95,7 +95,7 @@ class BaseOrchestrator:
         raise NotImplementedError("Subclasses must implement run method")
 
     @classmethod
-    def get_orchestrator(cls, *, workflow, user, context):
+    def get_orchestrator(cls, *, workflow, user, context, **kwargs):
         """
         Resolve and instantiate an orchestrator for the given workflow.
 
@@ -108,6 +108,7 @@ class BaseOrchestrator:
             workflow: AIWorkflowScope instance that defines the workflow configuration.
             user: User for whom the workflow is being executed.
             context: Dictionary with runtime context (e.g. course_id, location_id).
+            **kwargs: Extra constructor arguments, e.g. session options for SessionBasedOrchestrator.
 
         Returns:
             BaseOrchestrator: An instantiated orchestrator for the given workflow.
@@ -156,4 +157,5 @@ class BaseOrchestrator:
             workflow=workflow,
             user=user,
             context=context,
+            **kwargs,
         )

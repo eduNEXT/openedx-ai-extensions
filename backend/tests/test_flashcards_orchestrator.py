@@ -29,6 +29,9 @@ def user(db):  # pylint: disable=unused-argument
     )
 
 
+UNIT_PREFIX = "block-v1:edX+DemoX+Demo_Course+type@vertical+block@test_unit_"
+
+
 @pytest.fixture
 def course_key():
     return CourseKey.from_string("course-v1:edX+DemoX+Demo_Course")
@@ -840,19 +843,28 @@ def test_save_unwraps_card_stack_dict(
 
 
 # ===========================================================================
-# ScopedSessionOrchestrator — session scoping & run_async
+# Session reach (scope) & run_async
 # ===========================================================================
 
 
 @pytest.mark.django_db
-def test_scoped_session_has_no_location_id(
-    flashcards_orchestrator,  # pylint: disable=redefined-outer-name
+def test_session_is_shared_across_locations_of_the_scope(
+    workflow_scope,  # pylint: disable=redefined-outer-name
+    user,  # pylint: disable=redefined-outer-name
+    course_key,  # pylint: disable=redefined-outer-name
 ):
-    """
-    ScopedSessionOrchestrator creates a session without location_id so it is
-    shared across all locations within the same course.
-    """
-    assert flashcards_orchestrator.session.location_id is None
+    """FlashCardsOrchestrator keys its session on the scope, so every location shares it."""
+    sessions = [
+        FlashCardsOrchestrator(
+            workflow=workflow_scope,
+            user=user,
+            context={"course_id": str(course_key), "location_id": f"{UNIT_PREFIX}{n}"},
+        ).session
+        for n in (1, 2)
+    ]
+
+    assert sessions[0].id == sessions[1].id
+    assert sessions[0].session_key == f"scope:{workflow_scope.id}:{course_key}"
 
 
 @pytest.mark.django_db
@@ -860,26 +872,20 @@ def test_scoped_session_has_no_location_id(
     "openedx_ai_extensions.workflows.orchestrators.session_based_orchestrator"
     "._execute_orchestrator_async"
 )
-def test_scoped_run_async_stores_location_in_metadata(
+def test_run_async_passes_location_to_task(
     mock_task,
     workflow_scope,  # pylint: disable=redefined-outer-name
     user,  # pylint: disable=redefined-outer-name
     course_key,  # pylint: disable=redefined-outer-name
 ):
-    """
-    ScopedSessionOrchestrator.run_async persists the current location_id in
-    metadata (not on the session row) so the async task can recover it
-    without risking a unique-constraint collision.
-    """
-    location = "block-v1:edX+DemoX+Demo_Course+type@vertical+block@test_unit_1"
-    context = {
-        "course_id": str(course_key),
-        "location_id": location,
-    }
+    """run_async hands the current location to the task instead of storing it on the session."""
+    first = f"{UNIT_PREFIX}1"
+    current = f"{UNIT_PREFIX}2"
+    FlashCardsOrchestrator(
+        workflow=workflow_scope, user=user, context={"course_id": str(course_key), "location_id": first},
+    )
     orchestrator = FlashCardsOrchestrator(
-        workflow=workflow_scope,
-        user=user,
-        context=context,
+        workflow=workflow_scope, user=user, context={"course_id": str(course_key), "location_id": current},
     )
 
     mock_task.delay.return_value = Mock(id="celery-task-id-123")
@@ -887,11 +893,11 @@ def test_scoped_run_async_stores_location_in_metadata(
 
     assert result["status"] == "processing"
     assert result["task_id"] == "celery-task-id-123"
+    params = mock_task.delay.call_args.kwargs["params"]
+    assert params["location_id"] == current
+    assert params["course_id"] == str(course_key)
 
-    # location_id must NOT be written to the session row
     orchestrator.session.refresh_from_db()
-    assert orchestrator.session.location_id is None
-
-    # location_id must be stored in metadata for the async task
-    assert orchestrator.session.metadata["location_id"] == location
+    assert str(orchestrator.session.location_id) == first  # where it was created, never rewritten
+    assert "location_id" not in orchestrator.session.metadata
     assert orchestrator.session.metadata["task_status"] == "processing"

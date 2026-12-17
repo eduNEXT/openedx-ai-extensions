@@ -6,17 +6,20 @@ import random
 from pathlib import Path
 
 from openedx_ai_extensions.processors import LLMProcessor, OpenEdXProcessor
+from openedx_ai_extensions.workflows.session_key import SessionReach
 from openedx_ai_extensions.xapi.constants import EVENT_NAME_WORKFLOW_COMPLETED
 
-from .session_based_orchestrator import ScopedSessionOrchestrator
+from .session_based_orchestrator import SessionBasedOrchestrator
 
 
-class FlashCardsOrchestrator(ScopedSessionOrchestrator):
+class FlashCardsOrchestrator(SessionBasedOrchestrator):
     """
     Orchestrator for flashcards generation using LLM.
 
     Does a single call to an LLM and gives a response.
     """
+
+    default_session_reach = SessionReach.SCOPE
 
     @property
     def _schema_path(self):

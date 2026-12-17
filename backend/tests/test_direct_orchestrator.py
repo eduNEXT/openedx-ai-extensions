@@ -59,7 +59,7 @@ def educator_orchestrator(workflow_scope, user, course_key):  # pylint: disable=
     """Instantiate EducatorAssistantOrchestrator with a real DB session."""
     context = {
         "course_id": str(course_key),
-        "location_id": None,
+        "location_id": "block-v1:edX+DemoX+Demo_Course+type@vertical+block@test_unit",
     }
     return EducatorAssistantOrchestrator(
         workflow=workflow_scope,

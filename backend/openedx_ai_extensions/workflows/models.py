@@ -15,6 +15,7 @@ from django.utils.functional import cached_property
 from opaque_keys.edx.django.models import CourseKeyField, UsageKeyField
 
 from openedx_ai_extensions.workflows.orchestrators import BaseOrchestrator
+from openedx_ai_extensions.workflows.session_key import SESSION_KEY_MAX_LENGTH
 from openedx_ai_extensions.workflows.template_utils import (
     get_effective_config,
     parse_json5_string,
@@ -446,13 +447,19 @@ class AIWorkflowSession(models.Model):
     )
     scope = models.ForeignKey(
         AIWorkflowScope,
-        on_delete=models.CASCADE,
-        help_text="AI workflow scope associated with this session",
+        on_delete=models.SET_NULL,  # other scopes may share this session
+        null=True,
+        blank=True,
+        help_text="AI workflow scope this session was created from (descriptive, not part of identity)",
     )
     profile = models.ForeignKey(
         AIWorkflowProfile,
         on_delete=models.CASCADE,
         help_text="AI workflow profile associated with this session",
+    )
+    session_key = models.CharField(
+        max_length=SESSION_KEY_MAX_LENGTH,
+        help_text="'<reach>:<value>' key that, with user and profile, identifies the session (ADR 0013)",
     )
 
     course_id = CourseKeyField(
@@ -485,7 +492,9 @@ class AIWorkflowSession(models.Model):
     updated_at = models.DateTimeField(auto_now=True, null=True)
 
     class Meta:
-        unique_together = ("user", "scope", "profile", "course_id", "location_id")
+        constraints = [
+            models.UniqueConstraint(fields=["user", "profile", "session_key"], name="unique_session_key"),
+        ]
 
     def get_local_thread(self):
         """

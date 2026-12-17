@@ -9,6 +9,7 @@ import re
 from openedx_ai_extensions.processors import LLMProcessor, OpenEdXProcessor
 from openedx_ai_extensions.processors.llm.providers import provider_supports
 from openedx_ai_extensions.utils import STREAMING_FAILED_MESSAGE, is_generator, normalize_input_to_text
+from openedx_ai_extensions.workflows.session_key import SessionReach
 from openedx_ai_extensions.xapi.constants import EVENT_NAME_WORKFLOW_INITIALIZED, EVENT_NAME_WORKFLOW_INTERACTED
 
 from .session_based_orchestrator import SessionBasedOrchestrator
@@ -20,6 +21,8 @@ class ThreadedLLMResponse(SessionBasedOrchestrator):
     """
     Threaded orchestrator for conversational workflows.
     """
+
+    default_session_reach = SessionReach.BLOCK
 
     def lazy_load_chat_history(self, input_data):
         """
