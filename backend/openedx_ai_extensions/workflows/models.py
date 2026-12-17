@@ -61,6 +61,14 @@ class AIWorkflowProfile(models.Model):
         help_text="JSON5 Merge Patch (RFC 7386) to apply to base template. Supports comments and trailing commas."
     )
 
+    is_inline = models.BooleanField(
+        default=False,
+        help_text=(
+            "Created from an inline configuration (ai_extensions.v1 service). Identified by its content, "
+            "so it is read-only and cannot be assigned to a scope."
+        ),
+    )
+
     def __str__(self):
         return f"{self.slug} ({self.base_filepath})"
 
@@ -408,6 +416,8 @@ class AIWorkflowScope(models.Model):
     def clean(self):
         """Validate the scope before saving."""
         super().clean()
+        if self.profile_id and self.profile.is_inline:
+            raise ValidationError({"profile": "Inline profiles cannot be assigned to a scope."})
         if self.location_regex and not self.course_id:
             raise ValidationError({
                 "course_id": "Required when location_regex is set.",

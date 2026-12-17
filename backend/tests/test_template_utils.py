@@ -852,7 +852,8 @@ class TestValidateAllProfiles(TestCase):
             self.skipTest(f"Profiles directory not found: {profiles_dir}")
 
         # Find all JSON files in the profiles directory
-        json_files = list(profiles_dir.rglob("*.json"))
+        # base/inline.json is an intentionally empty base: inline profiles keep everything in content_patch.
+        json_files = [f for f in profiles_dir.rglob("*.json") if f.name != "inline.json"]
 
         self.assertGreater(len(json_files), 0, "No profile JSON files found to validate")
 

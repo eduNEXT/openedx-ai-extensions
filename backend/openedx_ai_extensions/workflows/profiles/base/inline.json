@@ -1,0 +1,2 @@
+/* Empty base for inline profiles (ai_extensions.v1 service). The whole configuration lives in content_patch. */
+{}

@@ -130,11 +130,13 @@ class SessionBasedOrchestrator(BaseOrchestrator):
             # The async task already knows its session; re-resolving would mint a new 'single' key.
             self.session = session
             return
+        # Programmatic callers run on an unsaved, in-memory scope: it carries the profile but is no UI scope.
+        scope = None if workflow._state.adding else workflow
         key = SessionKey.resolve(
             type(self),
             requested_reach=session_reach,
             requested_value=session_key,
-            scope=workflow,
+            scope=scope,
             course_id=self.course_id,
             location_id=self.location_id,
         )
@@ -143,7 +145,7 @@ class SessionBasedOrchestrator(BaseOrchestrator):
             profile=self.profile,
             session_key=str(key),
             defaults={  # descriptive only: where the session was created
-                "scope": workflow,
+                "scope": scope,
                 "course_id": self.course_id,
                 "location_id": self.location_id,
             },

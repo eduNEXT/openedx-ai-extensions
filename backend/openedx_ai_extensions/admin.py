@@ -121,6 +121,10 @@ class AIWorkflowProfileAdminForm(forms.ModelForm):
         """Initialize form with template choices and help text."""
         super().__init__(*args, **kwargs)
 
+        # A read-only profile (inline ones) renders without its form fields.
+        if "base_filepath" not in self.fields:
+            return
+
         # Populate base_filepath choices from discovered templates
         templates = discover_templates()
         if templates:
@@ -224,6 +228,12 @@ class AIWorkflowProfileAdmin(admin.ModelAdmin):
         "effective_config_preview",
         "validation_status",
     )
+
+    def has_change_permission(self, request, obj=None):
+        """Inline profiles are identified by their content, so editing one would break that identity."""
+        if obj is not None and obj.is_inline:
+            return False
+        return super().has_change_permission(request, obj)
 
     def description_preview(self, obj):
         """Show truncated description."""
@@ -594,8 +604,9 @@ class AIWorkflowScopeAdminForm(forms.ModelForm):
         }
 
     def __init__(self, *args, **kwargs):
-        """Attach help text to the slot field."""
+        """Attach help text to the slot field and hide inline profiles."""
         super().__init__(*args, **kwargs)
+        self.fields["profile"].queryset = self.fields["profile"].queryset.filter(is_inline=False)
         self.fields["ui_slot_selector_id"].help_text = (
             "Enter the exact <code>uiSlotSelectorId</code> value sent by the frontend widget. "
             "Existing values are suggested as you type — or enter a new one freely. "

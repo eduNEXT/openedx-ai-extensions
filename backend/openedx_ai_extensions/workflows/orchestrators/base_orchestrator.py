@@ -153,6 +153,9 @@ class BaseOrchestrator:
                 f"{class_name} is not a subclass of BaseOrchestrator"
             )
 
+        if not hasattr(orchestrator_class, "default_session_reach"):
+            kwargs = {}  # session options only apply to session-based orchestrators
+
         return orchestrator_class(
             workflow=workflow,
             user=user,
